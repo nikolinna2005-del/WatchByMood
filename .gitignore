@@ -218,3 +218,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# WatchByMood: локални данни (базата, отчети), без маркера на папката
+.venv/
+data/*
+!data/.gitkeep
