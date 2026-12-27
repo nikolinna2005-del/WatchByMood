@@ -158,3 +158,19 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn app.main:app --port 8000
 ```
+
+## Етап 1: каталог от TMDB (в разработка)
+
+Зарежда около 3 000 заглавия (1 500 филма и 1 500 сериала) от TMDB в локална SQLite база в `data/`.
+Токенът за TMDB се пази в `.env` като `TMDB_TOKEN` (Read Access Token).
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+Copy-Item .env.example .env   # после впишете своя TMDB_TOKEN в .env
+python -m pytest -q
+python explore_tmdb.py        # преглед какви полета връща TMDB
+```
+
+Пълните инструкции ще бъдат добавени в края на етапа.
