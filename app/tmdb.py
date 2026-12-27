@@ -212,3 +212,179 @@ class TMDBClient:
                 "append_to_response": APPEND_TO_RESPONSE[kind],
             },
         )
+
+
+# =========================================================================
+# Част 6: обработка на отговорите от TMDB
+# =========================================================================
+def _positive_int(value: object) -> int | None:
+    """Цяло положително число или None (bool не се брои за число)."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if not math.isfinite(value):
+        return None
+    rounded = round(value)
+    return rounded if rounded > 0 else None
+
+
+def _number(value: object, default: float = 0.0) -> float:
+    """Число с плаваща запетая или default, ако стойността не е число."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return default
+    if not math.isfinite(value):
+        return default
+    return float(value)
+
+
+def _text(value: object) -> str:
+    """Текст без интервали в краищата или празен низ."""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _dict(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _list(value: object) -> list:
+    return value if isinstance(value, list) else []
+
+
+def map_genres(names: list) -> list[str]:
+    """Превръща имената на жанрове от TMDB в наши.
+
+    Непознатите се игнорират, редът се пази, без повторения.
+    """
+    result: list[str] = []
+    for name in _list(names):
+        if not isinstance(name, str):
+            continue
+        for ours in config.GENRE_MAP.get(name, ()):
+            if ours not in result:
+                result.append(ours)
+    return result
+
+
+def age_rating(kind: str, details: dict) -> str | None:
+    """Възрастов рейтинг за САЩ или None.
+
+    Филм: първият непразен certification от release_dates.
+    Сериал: rating от content_ratings.
+    """
+    country = config.AGE_RATING_COUNTRY
+    if kind == "movie":
+        for entry in _list(_dict(details.get("release_dates")).get("results")):
+            entry = _dict(entry)
+            if entry.get("iso_3166_1") != country:
+                continue
+            for release in _list(entry.get("release_dates")):
+                certification = _text(_dict(release).get("certification"))
+                if certification:
+                    return certification
+        return None
+    for entry in _list(_dict(details.get("content_ratings")).get("results")):
+        entry = _dict(entry)
+        if entry.get("iso_3166_1") == country:
+            rating = _text(entry.get("rating"))
+            if rating:
+                return rating
+    return None
+
+
+def runtime_minutes(kind: str, details: dict) -> int | None:
+    """Продължителност в минути.
+
+    Филм: целият филм (runtime).
+    Сериал: ЕДИН епизод – средното на episode_run_time без нулите,
+    а ако липсва – runtime на last_episode_to_air.
+    """
+    if kind == "movie":
+        return _positive_int(details.get("runtime"))
+    times = [
+        minutes
+        for minutes in map(_positive_int, _list(details.get("episode_run_time")))
+        if minutes is not None
+    ]
+    if times:
+        return round(sum(times) / len(times))
+    return _positive_int(_dict(details.get("last_episode_to_air")).get("runtime"))
+
+
+def _keywords(kind: str, details: dict) -> list[str]:
+    """До KEYWORDS_LIMIT ключови думи, без повторения."""
+    key = "keywords" if kind == "movie" else "results"
+    result: list[str] = []
+    for item in _list(_dict(details.get("keywords")).get(key)):
+        name = _text(_dict(item).get("name"))
+        if name and name not in result:
+            result.append(name)
+        if len(result) >= config.KEYWORDS_LIMIT:
+            break
+    return result
+
+
+def _year(date_text: object) -> int | None:
+    """Година от дата 'YYYY-MM-DD' или None."""
+    text = _text(date_text)
+    if len(text) >= 4 and text[:4].isdigit():
+        year = int(text[:4])
+        if 1870 <= year <= 2100:
+            return year
+    return None
+
+
+def parse_details(kind: str, details: dict) -> dict:
+    """Превръща отговора от details() в речник за upsert_title().
+
+    Грешни или липсващи полета стават празни стойности, вместо да
+    чупят зареждането. Решението дали заглавието влиза е в reject_reason().
+    """
+    _check_kind(kind)
+    if not isinstance(details, dict):
+        raise TMDBError("Детайлите не са JSON обект")
+    tmdb_id = details.get("id")
+    if isinstance(tmdb_id, bool) or not isinstance(tmdb_id, int) or tmdb_id <= 0:
+        raise TMDBError("Липсва валиден id в детайлите")
+
+    genre_names = [_dict(genre).get("name") for genre in _list(details.get("genres"))]
+    poster = details.get("poster_path")
+    return {
+        "tmdb_id": tmdb_id,
+        "kind": kind,
+        "title": _text(details.get("title" if kind == "movie" else "name")),
+        "overview": _text(details.get("overview")),
+        "genres": map_genres(genre_names),
+        "keywords": _keywords(kind, details),
+        "rating": min(max(_number(details.get("vote_average")), 0.0), 10.0),
+        "vote_count": max(int(_number(details.get("vote_count"))), 0),
+        "popularity": max(_number(details.get("popularity")), 0.0),
+        "runtime": runtime_minutes(kind, details),
+        "age_rating": age_rating(kind, details),
+        "year": _year(
+            details.get("release_date" if kind == "movie" else "first_air_date")
+        ),
+        "poster_path": poster if isinstance(poster, str) and poster else None,
+        "adult": details.get("adult") is True,
+    }
+
+
+def reject_reason(title: dict) -> str | None:
+    """Причина заглавието да НЕ влезе в каталога или None, ако е наред.
+
+    Проверките са в реда от config.REJECT_REASONS.
+    """
+    runtime = title.get("runtime")
+    if title.get("adult"):
+        return "adult"
+    if not title.get("title"):
+        return "no_title"
+    if len(title.get("overview") or "") < config.MIN_OVERVIEW_LENGTH:
+        return "no_overview"
+    if not runtime:
+        return "no_runtime"
+    if runtime > config.MAX_RUNTIME:
+        return "too_long"
+    if not title.get("genres"):
+        return "no_genre"
+    if (title.get("vote_count") or 0) < config.MIN_VOTE_COUNT:
+        return "few_votes"
+    return None
