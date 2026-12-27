@@ -196,3 +196,245 @@ def test_unknown_kind_is_rejected():
     rec = Recorder([])
     with rec.client() as client, pytest.raises(ValueError):
         client.details("anime", 1)
+
+
+# =========================================================================
+# Част 6: обработка на данните
+# =========================================================================
+OVERVIEW = "Beloved heroes from three distinct universes are set on a collision course."
+
+
+def movie_details(**changes):
+    """Отговор за филм, оформен като истинския от TMDB."""
+    data = {
+        "adult": False,
+        "id": 27205,
+        "title": "Inception",
+        "overview": OVERVIEW,
+        "genres": [
+            {"id": 28, "name": "Action"},
+            {"id": 878, "name": "Science Fiction"},
+            {"id": 10752, "name": "War"},
+        ],
+        "keywords": {
+            "keywords": [{"id": 1, "name": "dream"}, {"id": 2, "name": "heist"}]
+        },
+        "vote_average": 8.4,
+        "vote_count": 37000,
+        "popularity": 80.5,
+        "runtime": 148,
+        "release_date": "2010-07-15",
+        "poster_path": "/p.jpg",
+        "release_dates": {
+            "results": [
+                {"iso_3166_1": "BG", "release_dates": [{"certification": "C"}]},
+                {
+                    "iso_3166_1": "US",
+                    "release_dates": [
+                        {"certification": ""},
+                        {"certification": "PG-13"},
+                    ],
+                },
+            ]
+        },
+    }
+    data.update(changes)
+    return data
+
+
+def tv_details(**changes):
+    """Отговор за сериал, оформен като истинския от TMDB."""
+    data = {
+        "adult": False,
+        "id": 1399,
+        "name": "Game of Thrones",
+        "overview": OVERVIEW,
+        "genres": [
+            {"id": 10765, "name": "Sci-Fi & Fantasy"},
+            {"id": 18, "name": "Drama"},
+            {"id": 10759, "name": "Action & Adventure"},
+        ],
+        "keywords": {"results": [{"id": 1, "name": "dragon"}]},
+        "vote_average": 8.5,
+        "vote_count": 25000,
+        "popularity": 300.0,
+        "episode_run_time": [],
+        "last_episode_to_air": {"runtime": 80},
+        "first_air_date": "2011-04-17",
+        "poster_path": "/got.jpg",
+        "content_ratings": {
+            "results": [
+                {"iso_3166_1": "DE", "rating": "16"},
+                {"iso_3166_1": "US", "rating": "TV-MA"},
+            ]
+        },
+    }
+    data.update(changes)
+    return data
+
+
+# --- map_genres -----------------------------------------------------------
+def test_map_genres_order_unique_and_ignored():
+    names = ["Action & Adventure", "Action", "Western", "Sci-Fi & Fantasy", "Drama", 5]
+    assert tmdb.map_genres(names) == [
+        "action",
+        "adventure",
+        "scifi",
+        "fantasy",
+        "drama",
+    ]
+
+
+def test_map_genres_bad_input():
+    assert tmdb.map_genres(None) == []
+    assert tmdb.map_genres("Action") == []
+
+
+# --- Филм и сериал --------------------------------------------------------
+def test_parse_movie():
+    parsed = tmdb.parse_details("movie", movie_details())
+    assert parsed == {
+        "tmdb_id": 27205,
+        "kind": "movie",
+        "title": "Inception",
+        "overview": OVERVIEW,
+        "genres": ["action", "scifi"],
+        "keywords": ["dream", "heist"],
+        "rating": 8.4,
+        "vote_count": 37000,
+        "popularity": 80.5,
+        "runtime": 148,
+        "age_rating": "PG-13",
+        "year": 2010,
+        "poster_path": "/p.jpg",
+        "adult": False,
+    }
+    assert tmdb.reject_reason(parsed) is None
+
+
+def test_parse_tv_uses_last_episode_when_run_time_empty():
+    parsed = tmdb.parse_details("tv", tv_details())
+    assert parsed["title"] == "Game of Thrones"
+    assert parsed["runtime"] == 80
+    assert parsed["age_rating"] == "TV-MA"
+    assert parsed["genres"] == ["scifi", "fantasy", "drama", "action", "adventure"]
+    assert parsed["keywords"] == ["dragon"]
+    assert parsed["year"] == 2011
+    assert tmdb.reject_reason(parsed) is None
+
+
+def test_tv_runtime_average_without_zeros():
+    details = tv_details(
+        episode_run_time=[0, 40, 51], last_episode_to_air={"runtime": 99}
+    )
+    assert tmdb.runtime_minutes("tv", details) == 46  # (40 + 51) / 2 = 45.5 -> 46
+
+
+def test_tv_runtime_missing_everywhere():
+    details = tv_details(episode_run_time=[0], last_episode_to_air=None)
+    assert tmdb.runtime_minutes("tv", details) is None
+
+
+def test_age_rating_missing_us_is_none():
+    details = movie_details(release_dates={"results": [{"iso_3166_1": "BG"}]})
+    assert tmdb.age_rating("movie", details) is None
+    assert tmdb.age_rating("tv", tv_details(content_ratings={})) is None
+
+
+def test_keywords_limited_to_20_without_duplicates():
+    words = [{"name": f"w{i}"} for i in range(30)] + [{"name": "w0"}]
+    parsed = tmdb.parse_details("movie", movie_details(keywords={"keywords": words}))
+    assert parsed["keywords"] == [f"w{i}" for i in range(20)]
+
+
+# --- Липсващи и грешни полета ---------------------------------------------
+def test_missing_fields_become_empty_values():
+    parsed = tmdb.parse_details("movie", {"id": 7})
+    assert parsed["title"] == ""
+    assert parsed["overview"] == ""
+    assert parsed["genres"] == []
+    assert parsed["keywords"] == []
+    assert parsed["rating"] == 0.0
+    assert parsed["vote_count"] == 0
+    assert parsed["runtime"] is None
+    assert parsed["age_rating"] is None
+    assert parsed["year"] is None
+    assert parsed["poster_path"] is None
+
+
+def test_wrong_types_do_not_crash():
+    details = movie_details(
+        title=123,
+        genres="Action",
+        keywords={"keywords": None},
+        vote_average="9.9",
+        vote_count=True,
+        runtime="148",
+        release_date="unknown",
+        release_dates=[],
+        poster_path=42,
+        adult="yes",
+    )
+    parsed = tmdb.parse_details("movie", details)
+    assert parsed["title"] == ""
+    assert parsed["genres"] == []
+    assert parsed["rating"] == 0.0
+    assert parsed["vote_count"] == 0
+    assert parsed["runtime"] is None
+    assert parsed["year"] is None
+    assert parsed["poster_path"] is None
+    assert parsed["adult"] is False  # само истинско True означава adult
+
+
+def test_rating_is_clamped_to_0_10():
+    assert tmdb.parse_details("movie", movie_details(vote_average=11))["rating"] == 10.0
+    assert tmdb.parse_details("movie", movie_details(vote_average=-3))["rating"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "bad", [None, [], "text", {"id": "5"}, {"id": 0}, {"id": True}]
+)
+def test_parse_details_rejects_bad_payload(bad):
+    with pytest.raises(tmdb.TMDBError):
+        tmdb.parse_details("movie", bad)
+
+
+# --- reject_reason --------------------------------------------------------
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"adult": True}, "adult"),
+        ({"title": "  "}, "no_title"),
+        ({"overview": "Too short."}, "no_overview"),
+        ({"runtime": None}, "no_runtime"),
+        ({"runtime": 401}, "too_long"),
+        ({"genres": [{"name": "Western"}]}, "no_genre"),
+        ({"vote_count": 49}, "few_votes"),
+    ],
+)
+def test_each_reject_reason(changes, reason):
+    parsed = tmdb.parse_details("movie", movie_details(**changes))
+    assert tmdb.reject_reason(parsed) == reason
+
+
+def test_reject_reasons_follow_order():
+    parsed = tmdb.parse_details(
+        "movie", movie_details(adult=True, title="", runtime=None, vote_count=1)
+    )
+    assert tmdb.reject_reason(parsed) == "adult"
+    parsed = tmdb.parse_details("movie", movie_details(overview="", runtime=500))
+    assert tmdb.reject_reason(parsed) == "no_overview"
+
+
+def test_boundaries_are_accepted():
+    parsed = tmdb.parse_details(
+        "movie", movie_details(overview="x" * 40, runtime=400, vote_count=50)
+    )
+    assert tmdb.reject_reason(parsed) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [(0.4, None), (0.6, 1), (-5, None), (90.0, 90)]
+)
+def test_runtime_rounding_never_gives_zero(value, expected):
+    assert tmdb.runtime_minutes("movie", movie_details(runtime=value)) == expected
