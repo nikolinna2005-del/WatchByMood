@@ -164,3 +164,130 @@ def test_label_defaults(db_path):
         assert row["status"] == "pending"
         assert row["moods"] == "[]"
         assert row["description_bg"] is None
+
+
+# --- Част 4: upsert_title и четене -----------------------------------------
+def make_title(**changes):
+    """Готово за запис заглавие (както го връща parse_details)."""
+    title = {
+        "tmdb_id": 100,
+        "kind": "movie",
+        "title": "Inception",
+        "overview": "A thief who steals corporate secrets through dream-sharing.",
+        "genres": ["action", "scifi"],
+        "keywords": ["dream", "heist"],
+        "rating": 8.4,
+        "vote_count": 30000,
+        "popularity": 50.5,
+        "runtime": 148,
+        "age_rating": "PG-13",
+        "year": 2010,
+        "poster_path": "/poster.jpg",
+    }
+    title.update(changes)
+    return title
+
+
+def test_upsert_twice_gives_one_row_and_updates(db_path):
+    with db.get_conn(db_path) as conn:
+        first_id = db.upsert_title(conn, make_title())
+        second_id = db.upsert_title(
+            conn, make_title(title="Inception (2010)", rating=8.5)
+        )
+        assert first_id == second_id
+        assert db.count_titles(conn) == 1
+        saved = db.get_title(conn, 100, "movie")
+        assert saved["title"] == "Inception (2010)"
+        assert saved["rating"] == 8.5
+        assert saved["genres"] == ["action", "scifi"]
+
+
+def test_same_tmdb_id_as_movie_and_tv_gives_two_rows(db_path):
+    with db.get_conn(db_path) as conn:
+        db.upsert_title(conn, make_title(kind="movie"))
+        db.upsert_title(conn, make_title(kind="tv"))
+        assert db.count_titles(conn) == 2
+        assert db.count_titles(conn, "movie") == 1
+        assert db.count_titles(conn, "tv") == 1
+
+
+def test_upsert_creates_pending_label(db_path):
+    with db.get_conn(db_path) as conn:
+        title_id = db.upsert_title(conn, make_title())
+        labels = db.get_labels(conn, title_id)
+        assert labels["status"] == "pending"
+        assert labels["moods"] == []
+
+
+def test_reupsert_keeps_filled_labels(db_path):
+    with db.get_conn(db_path) as conn:
+        title_id = db.upsert_title(conn, make_title())
+        db.set_labels(
+            conn,
+            title_id,
+            moods=["tense"],
+            suitable_for=["friends"],
+            description_bg="Крадец на сънища.",
+            status="ok",
+        )
+    with db.get_conn(db_path) as conn:
+        db.upsert_title(conn, make_title(rating=9.0))
+        labels = db.get_labels(conn, title_id)
+        assert labels == {
+            "title_id": title_id,
+            "moods": ["tense"],
+            "suitable_for": ["friends"],
+            "description_bg": "Крадец на сънища.",
+            "status": "ok",
+        }
+
+
+def test_sql_injection_title_is_plain_text(db_path):
+    evil = "'); DROP TABLE titles;--"
+    with db.get_conn(db_path) as conn:
+        db.upsert_title(conn, make_title(title=evil))
+    with db.get_conn(db_path) as conn:
+        assert db.get_title(conn, 100, "movie")["title"] == evil
+        assert db.count_titles(conn) == 1
+
+
+def test_unicode_is_kept(db_path):
+    with db.get_conn(db_path) as conn:
+        db.upsert_title(conn, make_title(title="Амели", keywords=["Париж", "café"]))
+        saved = db.get_title(conn, 100, "movie")
+        assert saved["title"] == "Амели"
+        assert saved["keywords"] == ["Париж", "café"]
+
+
+def test_failed_upsert_leaves_nothing_behind(db_path):
+    with db.get_conn(db_path) as conn:
+        db.upsert_title(conn, make_title(tmdb_id=1))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.upsert_title(conn, make_title(tmdb_id=2, rating=99))
+        # Първото заглавие остава, второто го няма, без "сираци" в етикетите.
+        assert db.existing_tmdb_ids(conn, "movie") == {1}
+        assert db.get_title(conn, 2, "movie") is None
+
+
+def test_existing_tmdb_ids_by_kind(db_path):
+    with db.get_conn(db_path) as conn:
+        db.upsert_title(conn, make_title(tmdb_id=1, kind="movie"))
+        db.upsert_title(conn, make_title(tmdb_id=2, kind="movie"))
+        db.upsert_title(conn, make_title(tmdb_id=3, kind="tv"))
+        assert db.existing_tmdb_ids(conn, "movie") == {1, 2}
+        assert db.existing_tmdb_ids(conn, "tv") == {3}
+
+
+def test_upsert_is_committed_by_get_conn(db_path):
+    with db.get_conn(db_path) as conn:
+        db.upsert_title(conn, make_title())
+    with db.get_conn(db_path) as conn:
+        assert db.count_titles(conn) == 1
+
+
+def test_upsert_rolled_back_with_outer_error(db_path):
+    with pytest.raises(RuntimeError), db.get_conn(db_path) as conn:
+        db.upsert_title(conn, make_title())
+        raise RuntimeError("нарочна грешка")
+    with db.get_conn(db_path) as conn:
+        assert db.count_titles(conn) == 0

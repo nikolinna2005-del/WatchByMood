@@ -6,6 +6,7 @@
 - get_conn() прави commit при успех, rollback при грешка и винаги close.
 """
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -105,3 +106,154 @@ def init_db(db_path: Path | str | None = None) -> None:
         for statement in _SCHEMA:
             conn.execute(statement)
         conn.execute(_SET_SCHEMA_VERSION)
+
+
+# --- Запис и четене на заглавия -------------------------------------------
+TITLE_COLUMNS = (
+    "tmdb_id",
+    "kind",
+    "title",
+    "overview",
+    "genres",
+    "keywords",
+    "rating",
+    "vote_count",
+    "popularity",
+    "runtime",
+    "age_rating",
+    "year",
+    "poster_path",
+)
+
+# ON CONFLICT ... DO UPDATE обновява реда на място и пази id-то му,
+# затова етикетите в title_labels остават. INSERT OR REPLACE би изтрил
+# реда и с него (чрез ON DELETE CASCADE) етикетите на Никол.
+_UPSERT_TITLE = """
+INSERT INTO titles (
+    tmdb_id, kind, title, overview, genres, keywords, rating,
+    vote_count, popularity, runtime, age_rating, year, poster_path
+) VALUES (
+    :tmdb_id, :kind, :title, :overview, :genres, :keywords, :rating,
+    :vote_count, :popularity, :runtime, :age_rating, :year, :poster_path
+)
+ON CONFLICT (tmdb_id, kind) DO UPDATE SET
+    title       = excluded.title,
+    overview    = excluded.overview,
+    genres      = excluded.genres,
+    keywords    = excluded.keywords,
+    rating      = excluded.rating,
+    vote_count  = excluded.vote_count,
+    popularity  = excluded.popularity,
+    runtime     = excluded.runtime,
+    age_rating  = excluded.age_rating,
+    year        = excluded.year,
+    poster_path = excluded.poster_path
+RETURNING id
+"""
+
+# Нов ред с етикети 'pending'; ако вече има ред, не го пипаме.
+_ADD_PENDING_LABEL = """
+INSERT INTO title_labels (title_id) VALUES (?)
+ON CONFLICT (title_id) DO NOTHING
+"""
+
+
+def upsert_title(conn: sqlite3.Connection, title: dict) -> int:
+    """Записва или обновява заглавие и му осигурява ред в title_labels.
+
+    Двата записа са в една транзакция: ако вторият се провали, първият
+    се отменя (SAVEPOINT). Повторен запис не пипа попълнените етикети.
+    Не прави commit – това е работа на извикващия (get_conn или commit()).
+    Връща id на реда в titles.
+    """
+    params = {column: title.get(column) for column in TITLE_COLUMNS}
+    params["genres"] = json.dumps(list(params["genres"] or []), ensure_ascii=False)
+    params["keywords"] = json.dumps(list(params["keywords"] or []), ensure_ascii=False)
+
+    if not conn.in_transaction:
+        conn.execute("BEGIN")
+    conn.execute("SAVEPOINT upsert_title")
+    try:
+        title_id = conn.execute(_UPSERT_TITLE, params).fetchone()[0]
+        conn.execute(_ADD_PENDING_LABEL, (title_id,))
+    except BaseException:
+        conn.execute("ROLLBACK TO upsert_title")
+        conn.execute("RELEASE upsert_title")
+        raise
+    conn.execute("RELEASE upsert_title")
+    return title_id
+
+
+def existing_tmdb_ids(conn: sqlite3.Connection, kind: str) -> set[int]:
+    """Връща tmdb_id на всички вече заредени заглавия от даден вид."""
+    rows = conn.execute("SELECT tmdb_id FROM titles WHERE kind = ?", (kind,))
+    return {row[0] for row in rows}
+
+
+def count_titles(conn: sqlite3.Connection, kind: str | None = None) -> int:
+    """Брой заглавия: всички или само от даден вид."""
+    if kind is None:
+        return conn.execute("SELECT COUNT(*) FROM titles").fetchone()[0]
+    return conn.execute(
+        "SELECT COUNT(*) FROM titles WHERE kind = ?", (kind,)
+    ).fetchone()[0]
+
+
+def get_title(conn: sqlite3.Connection, tmdb_id: int, kind: str) -> dict | None:
+    """Връща заглавие като речник (genres и keywords са списъци) или None."""
+    row = conn.execute(
+        "SELECT * FROM titles WHERE tmdb_id = ? AND kind = ?", (tmdb_id, kind)
+    ).fetchone()
+    if row is None:
+        return None
+    result = dict(row)
+    result["genres"] = json.loads(result["genres"])
+    result["keywords"] = json.loads(result["keywords"])
+    return result
+
+
+# --- Етикети (попълва ги Част Б) ------------------------------------------
+_SET_LABELS = """
+INSERT INTO title_labels (title_id, moods, suitable_for, description_bg, status)
+VALUES (:title_id, :moods, :suitable_for, :description_bg, :status)
+ON CONFLICT (title_id) DO UPDATE SET
+    moods          = excluded.moods,
+    suitable_for   = excluded.suitable_for,
+    description_bg = excluded.description_bg,
+    status         = excluded.status
+"""
+
+
+def set_labels(
+    conn: sqlite3.Connection,
+    title_id: int,
+    *,
+    moods: list[str],
+    suitable_for: list[str],
+    description_bg: str | None,
+    status: str,
+) -> None:
+    """Записва етикетите на заглавие (за Никол и за тестовете)."""
+    conn.execute(
+        _SET_LABELS,
+        {
+            "title_id": title_id,
+            "moods": json.dumps(moods, ensure_ascii=False),
+            "suitable_for": json.dumps(suitable_for, ensure_ascii=False),
+            "description_bg": description_bg,
+            "status": status,
+        },
+    )
+
+
+def get_labels(conn: sqlite3.Connection, title_id: int) -> dict | None:
+    """Връща етикетите на заглавие (moods и suitable_for са списъци) или None."""
+    row = conn.execute(
+        "SELECT * FROM title_labels WHERE title_id = ?", (title_id,)
+    ).fetchone()
+    if row is None:
+        return None
+    result = dict(row)
+    result["moods"] = json.loads(result["moods"])
+    result["suitable_for"] = json.loads(result["suitable_for"])
+    return result
