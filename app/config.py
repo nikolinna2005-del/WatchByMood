@@ -15,6 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "watchbymood.db"
 REPORT_PATH = DATA_DIR / "catalog_report.json"
+CATALOG_JSON_PATH = DATA_DIR / "catalog.json"  # качва се в Git
 ENV_PATH = BASE_DIR / ".env"
 
 # --- TMDB заявки ----------------------------------------------------------

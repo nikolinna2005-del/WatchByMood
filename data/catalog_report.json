@@ -1,0 +1,44 @@
+{
+  "started_at": "2027-01-01T18:41:32",
+  "finished_at": "2027-01-01T19:00:50",
+  "interrupted": false,
+  "pages": 20,
+  "kinds": {
+    "movie": {
+      "target": 1500,
+      "before": 50,
+      "candidates": 1885,
+      "added": 1450,
+      "rejected": {
+        "adult": 0,
+        "no_title": 0,
+        "no_overview": 0,
+        "no_runtime": 0,
+        "too_long": 2,
+        "no_genre": 0,
+        "few_votes": 0
+      },
+      "errors": 0,
+      "after": 1500,
+      "shortage": false
+    },
+    "tv": {
+      "target": 1500,
+      "before": 50,
+      "candidates": 1749,
+      "added": 1450,
+      "rejected": {
+        "adult": 0,
+        "no_title": 0,
+        "no_overview": 5,
+        "no_runtime": 9,
+        "too_long": 0,
+        "no_genre": 0,
+        "few_votes": 0
+      },
+      "errors": 0,
+      "after": 1500,
+      "shortage": false
+    }
+  }
+}

@@ -4,6 +4,8 @@
     python -m scripts.load_catalog                       # 1500 филма + 1500 сериала
     python -m scripts.load_catalog --movies 50 --tv 50 --pages 2
     python -m scripts.load_catalog --check               # само проверка на базата
+    python -m scripts.load_catalog --export              # база -> data/catalog.json
+    python -m scripts.load_catalog --import-json         # data/catalog.json -> база
 
 Вече заредените заглавия се прескачат, затова след Ctrl+C е достатъчно
 да се пусне пак. Отчетът се записва в data/catalog_report.json.
@@ -200,7 +202,71 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="само проверка на базата, без заявки към TMDB",
     )
+    parser.add_argument(
+        "--export",
+        action="store_true",
+        help="записва каталога от базата в data/catalog.json",
+    )
+    parser.add_argument(
+        "--import-json",
+        action="store_true",
+        help="създава базата от data/catalog.json, без заявки към TMDB",
+    )
     return parser.parse_args(argv)
+
+
+ATTRIBUTION = "This product uses the TMDB API but is not endorsed or certified by TMDB."
+
+
+def export_catalog(db_path: Path | str, json_path: Path) -> int:
+    """Записва всички заглавия от базата в JSON файл. Връща броя им."""
+    db.init_db(db_path)
+    with db.get_conn(db_path) as conn:
+        titles = db.all_titles(conn)
+    payload = {
+        "source": "TMDB (https://www.themoviedb.org)",
+        "attribution": ATTRIBUTION,
+        "count": len(titles),
+        "titles": titles,
+    }
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    log.info("Записани %d заглавия в %s", len(titles), json_path)
+    return len(titles)
+
+
+def import_catalog(db_path: Path | str, json_path: Path) -> dict:
+    """Зарежда заглавия от JSON файл в базата (upsert, етикетите се пазят).
+
+    Файлът се проверява: всеки запис минава през същите правила за
+    отхвърляне и през CHECK ограниченията на базата. Лош запис се
+    пропуска и се брои, без да спира останалите.
+    """
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    items = payload.get("titles") if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        raise TypeError(f"{json_path}: липсва списък titles")
+    db.init_db(db_path)
+    stats = {"added_or_updated": 0, "skipped": 0}
+    with db.get_conn(db_path) as conn:
+        for item in items:
+            if not isinstance(item, dict) or item.get("kind") not in config.KINDS:
+                stats["skipped"] += 1
+                continue
+            if reject_reason(item) is not None:
+                stats["skipped"] += 1
+                continue
+            try:
+                db.upsert_title(conn, item)
+            except (sqlite3.Error, TypeError, ValueError) as error:
+                stats["skipped"] += 1
+                log.warning("Пропуснат запис %s: %s", item.get("tmdb_id"), error)
+                continue
+            stats["added_or_updated"] += 1
+    log.info("Внос от %s: %s", json_path, stats)
+    return stats
 
 
 def check_catalog(db_path: Path | str) -> int:
@@ -231,6 +297,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.check:
         return check_catalog(config.DB_PATH)
+    if args.export:
+        export_catalog(config.DB_PATH, config.CATALOG_JSON_PATH)
+        return 0
+    if args.import_json:
+        try:
+            stats = import_catalog(config.DB_PATH, config.CATALOG_JSON_PATH)
+        except (OSError, ValueError, TypeError) as error:
+            log.error("Вносът е невъзможен: %s", error)
+            return 2
+        return 0 if stats["skipped"] == 0 else 1
     try:
         token = config.get_tmdb_token()
     except config.MissingTokenError as error:

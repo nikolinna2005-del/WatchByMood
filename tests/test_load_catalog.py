@@ -245,3 +245,72 @@ def test_check_catalog_on_loaded_db(paths, capsys):
 def test_check_flag_needs_no_token(monkeypatch, tmp_path):
     monkeypatch.setattr(load_catalog.config, "DB_PATH", tmp_path / "empty.db")
     assert load_catalog.main(["--check"]) == 0
+
+
+# --- Износ и внос в JSON --------------------------------------------------
+def test_export_writes_sorted_json_with_attribution(paths, tmp_path):
+    run(FakeClient(), paths)
+    out = tmp_path / "catalog.json"
+    assert load_catalog.export_catalog(paths[0], out) == 5
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["count"] == 5
+    assert "not endorsed or certified by TMDB" in data["attribution"]
+    keys = [(t["kind"], t["tmdb_id"]) for t in data["titles"]]
+    assert keys == sorted(keys)
+    assert "id" not in data["titles"][0]  # локалното id не се изнася
+    assert data["titles"][0]["genres"] == ["drama"]
+
+
+def test_export_then_import_rebuilds_same_catalog(paths, tmp_path):
+    run(FakeClient(), paths)
+    out = tmp_path / "catalog.json"
+    load_catalog.export_catalog(paths[0], out)
+    new_db = tmp_path / "rebuilt.db"
+    stats = load_catalog.import_catalog(new_db, out)
+    assert stats == {"added_or_updated": 5, "skipped": 0}
+    with db.get_conn(paths[0]) as a, db.get_conn(new_db) as b:
+        assert db.all_titles(a) == db.all_titles(b)
+        assert db.catalog_stats(b)["titles_without_labels"] == 0
+
+
+def test_import_skips_bad_records(tmp_path):
+    good = {
+        "tmdb_id": 1,
+        "kind": "movie",
+        "title": "Good",
+        "overview": OVERVIEW,
+        "genres": ["drama"],
+        "keywords": [],
+        "rating": 7.0,
+        "vote_count": 100,
+        "popularity": 1.0,
+        "runtime": 90,
+    }
+    items = [
+        good,
+        "not a dict",
+        {**good, "tmdb_id": 2, "kind": "anime"},
+        {**good, "tmdb_id": 3, "runtime": None},
+        {**good, "tmdb_id": 4, "rating": 50},
+        {**good, "tmdb_id": 5, "title": "'); DROP TABLE titles;--"},
+    ]
+    src = tmp_path / "catalog.json"
+    src.write_text(json.dumps({"titles": items}), encoding="utf-8")
+    stats = load_catalog.import_catalog(tmp_path / "x.db", src)
+    assert stats == {"added_or_updated": 2, "skipped": 4}
+
+
+def test_import_rejects_file_without_titles(tmp_path):
+    src = tmp_path / "catalog.json"
+    src.write_text("[1, 2]", encoding="utf-8")
+    with pytest.raises(TypeError):
+        load_catalog.import_catalog(tmp_path / "x.db", src)
+
+
+def test_main_import_missing_file_gives_clear_error(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(load_catalog.config, "DB_PATH", tmp_path / "x.db")
+    monkeypatch.setattr(
+        load_catalog.config, "CATALOG_JSON_PATH", tmp_path / "missing.json"
+    )
+    assert load_catalog.main(["--import-json"]) == 2
+    assert "невъзможен" in caplog.text

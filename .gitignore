@@ -223,3 +223,8 @@ __marimo__/
 .venv/
 data/*
 !data/.gitkeep
+# Истинските данни от TMDB като четим JSON (базата .db остава локална)
+!data/catalog.json
+!data/catalog_report.json
+# Малка проба от суровите отговори на TMDB (от explore_tmdb.py)
+!data/explore/

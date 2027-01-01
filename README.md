@@ -180,12 +180,16 @@ Copy-Item .env.example .env
 python -m scripts.load_catalog                                 # пълно зареждане: 1500 + 1500
 python -m scripts.load_catalog --movies 50 --tv 50 --pages 2   # малка проба
 python -m scripts.load_catalog --check                         # само проверка на базата
+python -m scripts.load_catalog --export                        # база -> data/catalog.json
+python -m scripts.load_catalog --import-json                   # data/catalog.json -> база, без токен
 python explore_tmdb.py                                         # какви полета връща TMDB
 ```
 
 - Вече заредените заглавия се прескачат, затова повторно пускане не създава дубликати.
 - След Ctrl+C пуснете същата команда пак – продължава оттам, където е спряло.
 - Отчетът (добавени и отхвърлени по причина) е в `data/catalog_report.json`.
+- `data/explore/` съдържа малка проба от суровите отговори на TMDB: пълен отговор за един филм и един сериал и резюме на 20 + 20 заглавия.
+- `data/catalog.json` е каталогът като четим JSON и е в Git. Базата `data/watchbymood.db` не е в Git: създайте я с `--import-json`, без да ви трябва токен.
 
 ### Тестове и проверки
 
