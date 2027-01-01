@@ -234,3 +234,14 @@ def test_main_without_token_stops_with_clear_message(monkeypatch, tmp_path, capl
     )
     assert load_catalog.main([]) == 2
     assert "TMDB_TOKEN" in caplog.text
+
+
+def test_check_catalog_on_loaded_db(paths, capsys):
+    run(FakeClient(), paths)
+    assert load_catalog.check_catalog(paths[0]) == 0
+    assert '"integrity_check"' in capsys.readouterr().out
+
+
+def test_check_flag_needs_no_token(monkeypatch, tmp_path):
+    monkeypatch.setattr(load_catalog.config, "DB_PATH", tmp_path / "empty.db")
+    assert load_catalog.main(["--check"]) == 0

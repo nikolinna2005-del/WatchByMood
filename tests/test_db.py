@@ -291,3 +291,31 @@ def test_upsert_rolled_back_with_outer_error(db_path):
         raise RuntimeError("нарочна грешка")
     with db.get_conn(db_path) as conn:
         assert db.count_titles(conn) == 0
+
+
+# --- Част 8: catalog_stats ------------------------------------------------
+def test_catalog_stats_on_healthy_db(db_path):
+    with db.get_conn(db_path) as conn:
+        db.upsert_title(conn, make_title(tmdb_id=1, kind="movie", genres=["drama"]))
+        db.upsert_title(
+            conn,
+            make_title(
+                tmdb_id=2, kind="tv", genres=["drama", "crime"], age_rating=None
+            ),
+        )
+        stats = db.catalog_stats(conn)
+    assert stats["integrity_check"] == ["ok"]
+    assert stats["foreign_key_check"] == []
+    assert stats["by_kind"] == {"movie": 1, "tv": 1}
+    assert stats["by_genre"] == {"movie": {"drama": 1}, "tv": {"drama": 1, "crime": 1}}
+    assert stats["duplicates"] == 0
+    assert stats["empty_overviews"] == 0
+    assert stats["titles_without_labels"] == 0
+    assert stats["no_age_rating"] == {"tv": 1}
+    assert stats["runtime"]["movie"] == {"min": 148, "avg": 148.0, "max": 148}
+
+
+def test_catalog_stats_finds_title_without_label(db_path):
+    with db.get_conn(db_path) as conn:
+        insert_raw(conn)  # директно, без ред в title_labels
+        assert db.catalog_stats(conn)["titles_without_labels"] == 1

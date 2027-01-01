@@ -159,18 +159,53 @@ pip install -r requirements.txt
 uvicorn app.main:app --port 8000
 ```
 
-## Етап 1: каталог от TMDB (в разработка)
+## Етап 1: каталог от TMDB
 
-Зарежда около 3 000 заглавия (1 500 филма и 1 500 сериала) от TMDB в локална SQLite база в `data/`.
-Токенът за TMDB се пази в `.env` като `TMDB_TOKEN` (Read Access Token).
+Зарежда около 3 000 заглавия (1 500 филма и 1 500 сериала) от TMDB в локална SQLite база `data/watchbymood.db`.
+
+### Инсталиране (Windows, PowerShell)
 
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements-dev.txt
-Copy-Item .env.example .env   # после впишете своя TMDB_TOKEN в .env
-python -m pytest -q
-python explore_tmdb.py        # преглед какви полета връща TMDB
+Copy-Item .env.example .env
 ```
 
-Пълните инструкции ще бъдат добавени в края на етапа.
+В `.env` впишете своя TMDB **Read Access Token**: `TMDB_TOKEN=...`. Файлът `.env` не се качва в Git.
+
+### Пускане
+
+```powershell
+python -m scripts.load_catalog                                 # пълно зареждане: 1500 + 1500
+python -m scripts.load_catalog --movies 50 --tv 50 --pages 2   # малка проба
+python -m scripts.load_catalog --check                         # само проверка на базата
+python explore_tmdb.py                                         # какви полета връща TMDB
+```
+
+- Вече заредените заглавия се прескачат, затова повторно пускане не създава дубликати.
+- След Ctrl+C пуснете същата команда пак – продължава оттам, където е спряло.
+- Отчетът (добавени и отхвърлени по причина) е в `data/catalog_report.json`.
+
+### Тестове и проверки
+
+```powershell
+python -m pytest -q
+ruff check app scripts tests explore_tmdb.py
+ruff format --check app scripts tests explore_tmdb.py
+bandit -r app scripts
+pip-audit -r requirements.txt
+pip-audit -r requirements-dev.txt
+```
+
+Тестовете работят без интернет и без истински токен.
+
+### Структура
+
+- `app/config.py` – всички настройки (пътища, прагове, жанрове).
+- `app/db.py` – схемата и целият SQL.
+- `app/tmdb.py` – клиент за TMDB и обработка на отговорите.
+- `scripts/load_catalog.py` – зареждането.
+- `tests/` – тестове с временна база и фалшив TMDB.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.

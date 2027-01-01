@@ -3,6 +3,7 @@
 Пускане:
     python -m scripts.load_catalog                       # 1500 филма + 1500 сериала
     python -m scripts.load_catalog --movies 50 --tv 50 --pages 2
+    python -m scripts.load_catalog --check               # само проверка на базата
 
 Вече заредените заглавия се прескачат, затова след Ctrl+C е достатъчно
 да се пусне пак. Отчетът се записва в data/catalog_report.json.
@@ -194,7 +195,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--movies", type=positive_int, default=config.TARGET_MOVIES)
     parser.add_argument("--tv", type=positive_int, default=config.TARGET_TV)
     parser.add_argument("--pages", type=positive_int, default=config.PAGES_PER_GENRE)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="само проверка на базата, без заявки към TMDB",
+    )
     return parser.parse_args(argv)
+
+
+def check_catalog(db_path: Path | str) -> int:
+    """Печата проверките на базата. Връща 0, ако всичко е наред, иначе 1."""
+    db.init_db(db_path)
+    with db.get_conn(db_path) as conn:
+        stats = db.catalog_stats(conn)
+    print(json.dumps(stats, ensure_ascii=False, indent=2))
+    healthy = (
+        stats["integrity_check"] == ["ok"]
+        and not stats["foreign_key_check"]
+        and stats["duplicates"] == 0
+        and stats["empty_overviews"] == 0
+        and stats["titles_without_labels"] == 0
+    )
+    log.info("Базата е %s", "наред" if healthy else "с ПРОБЛЕМИ")
+    return 0 if healthy else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -206,6 +229,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # без ред за всяка заявка
 
     args = parse_args(argv)
+    if args.check:
+        return check_catalog(config.DB_PATH)
     try:
         token = config.get_tmdb_token()
     except config.MissingTokenError as error:
