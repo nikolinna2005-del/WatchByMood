@@ -1,0 +1,237 @@
+[
+  {
+    "title": "Avengers: Doomsday",
+    "runtime": 152,
+    "age_rating": "PG-13",
+    "keywords": 16,
+    "genres": [
+      "Science Fiction",
+      "Action",
+      "Adventure"
+    ],
+    "overview_len": 154
+  },
+  {
+    "title": "Dune: Part Three",
+    "runtime": 151,
+    "age_rating": "PG-13",
+    "keywords": 10,
+    "genres": [
+      "Science Fiction",
+      "Drama",
+      "Action"
+    ],
+    "overview_len": 513
+  },
+  {
+    "title": "Spider-Man: Brand New Day",
+    "runtime": 145,
+    "age_rating": "PG-13",
+    "keywords": 19,
+    "genres": [
+      "Science Fiction",
+      "Action",
+      "Adventure"
+    ],
+    "overview_len": 370
+  },
+  {
+    "title": "THE FURTHER MIS-ADVENTURES OF CLIFF BOOTH",
+    "runtime": 143,
+    "age_rating": "R",
+    "keywords": 11,
+    "genres": [
+      "Comedy",
+      "Crime"
+    ],
+    "overview_len": 327
+  },
+  {
+    "title": "Home Alone",
+    "runtime": 103,
+    "age_rating": "PG",
+    "keywords": 35,
+    "genres": [
+      "Comedy",
+      "Family"
+    ],
+    "overview_len": 222
+  },
+  {
+    "title": "Ray Gunn",
+    "runtime": 120,
+    "age_rating": "PG",
+    "keywords": 29,
+    "genres": [
+      "Animation",
+      "Science Fiction",
+      "Crime",
+      "Mystery"
+    ],
+    "overview_len": 181
+  },
+  {
+    "title": "The Odyssey",
+    "runtime": 173,
+    "age_rating": "R",
+    "keywords": 18,
+    "genres": [
+      "Adventure",
+      "Action",
+      "Fantasy"
+    ],
+    "overview_len": 280
+  },
+  {
+    "title": "Proxies",
+    "runtime": 126,
+    "age_rating": "R",
+    "keywords": 7,
+    "genres": [
+      "Mystery",
+      "Thriller",
+      "Crime"
+    ],
+    "overview_len": 149
+  },
+  {
+    "title": "Dune: Part Two",
+    "runtime": 167,
+    "age_rating": "PG-13",
+    "keywords": 22,
+    "genres": [
+      "Science Fiction",
+      "Adventure"
+    ],
+    "overview_len": 305
+  },
+  {
+    "title": "The Hunger Games: Sunrise on the Reaping",
+    "runtime": 159,
+    "age_rating": "PG-13",
+    "keywords": 10,
+    "genres": [
+      "Science Fiction",
+      "Action",
+      "Adventure"
+    ],
+    "overview_len": 202
+  },
+  {
+    "title": "Dune",
+    "runtime": 155,
+    "age_rating": "PG-13",
+    "keywords": 29,
+    "genres": [
+      "Science Fiction",
+      "Adventure"
+    ],
+    "overview_len": 447
+  },
+  {
+    "title": "Harry Potter and the Philosopher's Stone",
+    "runtime": 152,
+    "age_rating": "PG",
+    "keywords": 25,
+    "genres": [
+      "Adventure",
+      "Fantasy"
+    ],
+    "overview_len": 406
+  },
+  {
+    "title": "Project Hail Mary",
+    "runtime": 157,
+    "age_rating": "PG-13",
+    "keywords": 18,
+    "genres": [
+      "Science Fiction",
+      "Adventure",
+      "Comedy"
+    ],
+    "overview_len": 366
+  },
+  {
+    "title": "Avengers: Infinity War",
+    "runtime": 149,
+    "age_rating": "PG-13",
+    "keywords": 14,
+    "genres": [
+      "Adventure",
+      "Action",
+      "Science Fiction"
+    ],
+    "overview_len": 490
+  },
+  {
+    "title": "Home Alone 2: Lost in New York",
+    "runtime": 120,
+    "age_rating": "PG",
+    "keywords": 17,
+    "genres": [
+      "Comedy",
+      "Family",
+      "Adventure"
+    ],
+    "overview_len": 315
+  },
+  {
+    "title": "Interstellar",
+    "runtime": 169,
+    "age_rating": "PG-13",
+    "keywords": 29,
+    "genres": [
+      "Adventure",
+      "Drama",
+      "Science Fiction"
+    ],
+    "overview_len": 198
+  },
+  {
+    "title": "Inception",
+    "runtime": 148,
+    "age_rating": "PG-13",
+    "keywords": 13,
+    "genres": [
+      "Action",
+      "Science Fiction",
+      "Crime"
+    ],
+    "overview_len": 280
+  },
+  {
+    "title": "Oppenheimer",
+    "runtime": 181,
+    "age_rating": "R",
+    "keywords": 25,
+    "genres": [
+      "Drama",
+      "History",
+      "War"
+    ],
+    "overview_len": 100
+  },
+  {
+    "title": "Ebenezer",
+    "runtime": 115,
+    "age_rating": "PG-13",
+    "keywords": 19,
+    "genres": [
+      "Fantasy",
+      "Comedy"
+    ],
+    "overview_len": 244
+  },
+  {
+    "title": "Clayface",
+    "runtime": 109,
+    "age_rating": "R",
+    "keywords": 18,
+    "genres": [
+      "Horror",
+      "Thriller",
+      "Science Fiction"
+    ],
+    "overview_len": 413
+  }
+]

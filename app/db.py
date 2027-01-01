@@ -330,3 +330,18 @@ def catalog_stats(conn: sqlite3.Connection) -> dict:
         "runtime": runtime,
         "no_age_rating": no_age_rating,
     }
+
+
+# --- Износ на каталога ----------------------------------------------------
+def all_titles(conn: sqlite3.Connection) -> list[dict]:
+    """Всички заглавия, подредени по вид и tmdb_id (без локалното id).
+
+    Подредбата е стабилна, за да се виждат ясно промените в Git.
+    """
+    result = []
+    for row in conn.execute("SELECT * FROM titles ORDER BY kind, tmdb_id"):
+        item = {column: row[column] for column in TITLE_COLUMNS}
+        item["genres"] = json.loads(item["genres"])
+        item["keywords"] = json.loads(item["keywords"])
+        result.append(item)
+    return result

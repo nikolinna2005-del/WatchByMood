@@ -145,3 +145,7 @@ def test_our_genres_unique_and_complete():
     )
     for ours in config.GENRE_MAP.values():
         assert set(ours) <= set(config.OUR_GENRES)
+
+
+def test_catalog_json_path():
+    assert config.CATALOG_JSON_PATH == config.DATA_DIR / "catalog.json"
