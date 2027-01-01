@@ -257,3 +257,76 @@ def get_labels(conn: sqlite3.Connection, title_id: int) -> dict | None:
     result["moods"] = json.loads(result["moods"])
     result["suitable_for"] = json.loads(result["suitable_for"])
     return result
+
+
+# --- Проверка на каталога (Част 8) ----------------------------------------
+def catalog_stats(conn: sqlite3.Connection) -> dict:
+    """Проверки за здравето на базата и броене по вид и по жанр.
+
+    integrity_check трябва да е ["ok"], а foreign_key_check, duplicates,
+    empty_overviews и titles_without_labels трябва да са празни или 0.
+    """
+    integrity = [row[0] for row in conn.execute("PRAGMA integrity_check")]
+    foreign_keys = [tuple(row) for row in conn.execute("PRAGMA foreign_key_check")]
+    by_kind = {
+        row["kind"]: row["n"]
+        for row in conn.execute("SELECT kind, COUNT(*) AS n FROM titles GROUP BY kind")
+    }
+    by_genre: dict[str, dict[str, int]] = {}
+    for row in conn.execute(
+        """
+        SELECT t.kind, g.value AS genre, COUNT(*) AS n
+        FROM titles AS t, json_each(t.genres) AS g
+        GROUP BY t.kind, g.value
+        ORDER BY t.kind, n DESC
+        """
+    ):
+        by_genre.setdefault(row["kind"], {})[row["genre"]] = row["n"]
+    duplicates = conn.execute(
+        """
+        SELECT COUNT(*) FROM (
+            SELECT tmdb_id, kind FROM titles
+            GROUP BY tmdb_id, kind HAVING COUNT(*) > 1
+        )
+        """
+    ).fetchone()[0]
+    empty_overviews = conn.execute(
+        "SELECT COUNT(*) FROM titles WHERE length(trim(overview)) = 0"
+    ).fetchone()[0]
+    without_labels = conn.execute(
+        """
+        SELECT COUNT(*) FROM titles AS t
+        LEFT JOIN title_labels AS l ON l.title_id = t.id
+        WHERE l.title_id IS NULL
+        """
+    ).fetchone()[0]
+    runtime = {
+        row["kind"]: {"min": row["lo"], "avg": row["avg"], "max": row["hi"]}
+        for row in conn.execute(
+            """
+            SELECT kind, MIN(runtime) AS lo, ROUND(AVG(runtime), 1) AS avg,
+                   MAX(runtime) AS hi
+            FROM titles GROUP BY kind
+            """
+        )
+    }
+    no_age_rating = {
+        row["kind"]: row["n"]
+        for row in conn.execute(
+            """
+            SELECT kind, COUNT(*) AS n FROM titles
+            WHERE age_rating IS NULL GROUP BY kind
+            """
+        )
+    }
+    return {
+        "integrity_check": integrity,
+        "foreign_key_check": foreign_keys,
+        "by_kind": by_kind,
+        "by_genre": by_genre,
+        "duplicates": duplicates,
+        "empty_overviews": empty_overviews,
+        "titles_without_labels": without_labels,
+        "runtime": runtime,
+        "no_age_rating": no_age_rating,
+    }
