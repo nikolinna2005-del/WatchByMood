@@ -122,7 +122,14 @@ def load_kind(
             conn.commit()
         except TMDBAuthError:
             raise
-        except (TMDBError, sqlite3.Error, ValueError, TypeError) as error:
+        # OverflowError: огромно число, което не се побира в SQLite.
+        except (
+            TMDBError,
+            sqlite3.Error,
+            ValueError,
+            TypeError,
+            OverflowError,
+        ) as error:
             conn.rollback()
             stats["errors"] += 1
             log.warning(
@@ -260,7 +267,7 @@ def import_catalog(db_path: Path | str, json_path: Path) -> dict:
                 continue
             try:
                 db.upsert_title(conn, item)
-            except (sqlite3.Error, TypeError, ValueError) as error:
+            except (sqlite3.Error, TypeError, ValueError, OverflowError) as error:
                 stats["skipped"] += 1
                 log.warning("Пропуснат запис %s: %s", item.get("tmdb_id"), error)
                 continue

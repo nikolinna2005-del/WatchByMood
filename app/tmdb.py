@@ -218,20 +218,33 @@ class TMDBClient:
 # Част 6: обработка на отговорите от TMDB
 # =========================================================================
 def _positive_int(value: object) -> int | None:
-    """Цяло положително число или None (bool не се брои за число)."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
+    """Цяло положително число до MAX_EXTERNAL_INT или None.
+
+    bool не се брои за число. Цели числа НЕ се превръщат във float,
+    защото огромно число (напр. 10**1000) би хвърлило OverflowError.
+    """
+    if isinstance(value, bool):
         return None
-    if not math.isfinite(value):
+    if isinstance(value, int):
+        rounded = value
+    elif isinstance(value, float) and math.isfinite(value):
+        rounded = round(value)
+    else:
         return None
-    rounded = round(value)
-    return rounded if rounded > 0 else None
+    return rounded if 0 < rounded <= config.MAX_EXTERNAL_INT else None
 
 
 def _number(value: object, default: float = 0.0) -> float:
-    """Число с плаваща запетая или default, ако стойността не е число."""
+    """Число с плаваща запетая или default, ако стойността не е разумно число.
+
+    Проверяваме размера преди float(), за да няма OverflowError, и
+    отхвърляме стойности над MAX_EXTERNAL_INT (те не се побират в SQLite).
+    """
     if isinstance(value, bool) or not isinstance(value, int | float):
         return default
-    if not math.isfinite(value):
+    if isinstance(value, float) and not math.isfinite(value):
+        return default
+    if abs(value) > config.MAX_EXTERNAL_INT:
         return default
     return float(value)
 
