@@ -410,3 +410,16 @@ def test_main_reports_database_problem_clearly(paths, monkeypatch, caplog):
     assert load_catalog.main([]) == 3
     assert "Проблем с базата" in caplog.text
     assert "fake-token" not in caplog.text + paths[1].read_text(encoding="utf-8")
+
+
+# --- Поправка 12: запис с грешни типове не отменя целия внос --------------
+def test_import_skips_records_with_wrong_types(paths, tmp_path):
+    run(FakeClient(), paths, movies=3, tv=1)
+    out = tmp_path / "catalog.json"
+    load_catalog.export_catalog(paths[0], out)
+    data = json.loads(out.read_text(encoding="utf-8"))
+    data["titles"][0]["overview"] = 5
+    data["titles"][1]["genres"] = "drama"
+    out.write_text(json.dumps(data), encoding="utf-8")
+    stats = load_catalog.import_catalog(tmp_path / "new.db", out)
+    assert stats == {"added_or_updated": 2, "skipped": 2}
