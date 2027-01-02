@@ -472,3 +472,26 @@ def test_values_above_limit_are_rejected_but_limit_is_ok():
         tmdb.parse_details("movie", movie_details(popularity=1e300))["popularity"]
         == 0.0
     )
+
+
+# --- Поправка 2: bool не е валидно ID (True == 1 в Python) ----------------
+def test_genre_list_ignores_bool_ids():
+    rec = Recorder(
+        [ok({"genres": [{"id": True, "name": "Action"}, {"id": 18, "name": "Drama"}]})]
+    )
+    with rec.client() as client:
+        assert client.genre_list("movie") == {18: "Drama"}
+
+
+def test_discover_ignores_bool_ids_and_bool_total_pages():
+    rec = Recorder([ok({"results": [{"id": True}, {"id": 5}], "total_pages": True})])
+    with rec.client() as client:
+        assert client.discover("movie", page=1) == ([5], 0)
+
+
+@pytest.mark.parametrize("bad_id", [True, False, "5", 5.0, None])
+def test_details_rejects_non_integer_id_without_request(bad_id):
+    rec = Recorder([])
+    with rec.client() as client, pytest.raises(ValueError):
+        client.details("movie", bad_id)
+    assert rec.requests == []  # не е пратена нито една заявка
