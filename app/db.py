@@ -16,8 +16,9 @@ from app import config
 
 # Версията на схемата се пази в PRAGMA user_version.
 # PRAGMA не приема параметри, затова числото е записано и в двата низа.
-SCHEMA_VERSION = 1
-_SET_SCHEMA_VERSION = "PRAGMA user_version = 1"
+# Версия 2: moods и suitable_for приемат само JSON масив.
+SCHEMA_VERSION = 2
+_SET_SCHEMA_VERSION = "PRAGMA user_version = 2"
 
 _SCHEMA = (
     """
@@ -49,8 +50,11 @@ _SCHEMA = (
     CREATE TABLE IF NOT EXISTS title_labels (
         title_id       INTEGER PRIMARY KEY
                        REFERENCES titles (id) ON DELETE CASCADE,
-        moods          TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(moods)),
-        suitable_for   TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(suitable_for)),
+        moods          TEXT NOT NULL DEFAULT '[]'
+                       CHECK (json_valid(moods) AND json_type(moods) = 'array'),
+        suitable_for   TEXT NOT NULL DEFAULT '[]'
+                       CHECK (json_valid(suitable_for)
+                              AND json_type(suitable_for) = 'array'),
         description_bg TEXT,
         status         TEXT NOT NULL DEFAULT 'pending'
                        CHECK (status IN ('pending', 'ok', 'fallback'))
@@ -58,9 +62,18 @@ _SCHEMA = (
     """,
 )
 
+# Миграция 1 -> 2. SQLite не може да смени CHECK на съществуваща таблица,
+# затова старата се преименува, _SCHEMA създава новата и редовете се копират.
+_RENAME_LABELS_V1 = "ALTER TABLE title_labels RENAME TO title_labels_v1"
+_COPY_LABELS_V1 = """
+INSERT INTO title_labels (title_id, moods, suitable_for, description_bg, status)
+SELECT title_id, moods, suitable_for, description_bg, status FROM title_labels_v1
+"""
+_DROP_LABELS_V1 = "DROP TABLE title_labels_v1"
+
 
 class SchemaVersionError(RuntimeError):
-    """Базата е от по-нова версия, отколкото този код познава."""
+    """Схемата на базата не може да се ползва или обнови от този код."""
 
 
 @contextmanager
@@ -91,20 +104,35 @@ def schema_version(conn: sqlite3.Connection) -> int:
 
 
 def init_db(db_path: Path | str | None = None) -> None:
-    """Създава таблиците, ако ги няма. Може да се пуска много пъти.
+    """Създава таблиците, ако ги няма, и обновява стара схема.
 
-    Не трие и не променя съществуващи данни. Ако базата е от по-нова
-    версия, спира със SchemaVersionError, вместо да я повреди.
+    Може да се пуска много пъти и не губи данни. Всичко е в една
+    транзакция: при проблем базата остава каквато е била. Ако е от
+    по-нова версия, спира със SchemaVersionError, вместо да я повреди.
     """
     with get_conn(db_path) as conn:
+        # IMMEDIATE заключва преди четене на версията, за да не мигрират
+        # две програми едновременно.
+        conn.execute("BEGIN IMMEDIATE")
         current = schema_version(conn)
         if current > SCHEMA_VERSION:
             raise SchemaVersionError(
                 f"Базата е версия {current}, а кодът познава до {SCHEMA_VERSION}."
             )
-        conn.execute("BEGIN")
+        if current == 1:
+            conn.execute(_RENAME_LABELS_V1)
         for statement in _SCHEMA:
             conn.execute(statement)
+        if current == 1:
+            try:
+                conn.execute(_COPY_LABELS_V1)
+            except sqlite3.IntegrityError as error:
+                # Не трием чужди етикети мълчаливо: спираме с ясна причина.
+                raise SchemaVersionError(
+                    "Миграцията е спряна, базата не е променена: в title_labels "
+                    "има moods или suitable_for, които не са JSON масив."
+                ) from error
+            conn.execute(_DROP_LABELS_V1)
         conn.execute(_SET_SCHEMA_VERSION)
 
 

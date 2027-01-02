@@ -319,3 +319,74 @@ def test_catalog_stats_finds_title_without_label(db_path):
     with db.get_conn(db_path) as conn:
         insert_raw(conn)  # директно, без ред в title_labels
         assert db.catalog_stats(conn)["titles_without_labels"] == 1
+
+
+# --- Поправка 4: moods и suitable_for са само JSON масиви -----------------
+# Таблицата така, както я създаваше версия 1 на схемата.
+OLD_LABELS_TABLE = """
+CREATE TABLE title_labels (
+    title_id       INTEGER PRIMARY KEY REFERENCES titles (id) ON DELETE CASCADE,
+    moods          TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(moods)),
+    suitable_for   TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(suitable_for)),
+    description_bg TEXT,
+    status         TEXT NOT NULL DEFAULT 'pending'
+                   CHECK (status IN ('pending', 'ok', 'fallback'))
+)
+"""
+
+
+def make_v1_db(db_path, moods):
+    """Връща тестовата база към версия 1 с едно заглавие и етикет."""
+    with db.get_conn(db_path) as conn:
+        conn.execute("DROP TABLE title_labels")
+        conn.execute(OLD_LABELS_TABLE)
+        title_id = insert_raw(conn)
+        conn.execute(
+            "INSERT INTO title_labels VALUES (?, ?, ?, ?, ?)",
+            (title_id, moods, '["friends"]', "Описание", "ok"),
+        )
+        conn.execute("PRAGMA user_version = 1")
+    return title_id
+
+
+@pytest.mark.parametrize("column", ["moods", "suitable_for"])
+@pytest.mark.parametrize(
+    "value", ['{"tense": true}', '"tense"', "5", "null", "not json"]
+)
+def test_labels_must_be_json_arrays(db_path, column, value):
+    row = {"moods": "[]", "suitable_for": "[]", column: value}
+    with pytest.raises(sqlite3.IntegrityError), db.get_conn(db_path) as conn:
+        row["title_id"] = insert_raw(conn)
+        conn.execute(
+            "INSERT INTO title_labels (title_id, moods, suitable_for) "
+            "VALUES (:title_id, :moods, :suitable_for)",
+            row,
+        )
+
+
+def test_migration_from_v1_keeps_labels_and_adds_check(db_path):
+    title_id = make_v1_db(db_path, '["tense"]')
+    db.init_db(db_path)
+    with db.get_conn(db_path) as conn:
+        assert db.schema_version(conn) == db.SCHEMA_VERSION
+        assert db.get_labels(conn, title_id) == {
+            "title_id": title_id,
+            "moods": ["tense"],
+            "suitable_for": ["friends"],
+            "description_bg": "Описание",
+            "status": "ok",
+        }
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("UPDATE title_labels SET moods = ?", ('{"a": 1}',))
+        # ON DELETE CASCADE работи и след миграцията.
+        conn.execute("DELETE FROM titles WHERE id = ?", (title_id,))
+        assert db.get_labels(conn, title_id) is None
+
+
+def test_failed_migration_leaves_db_unchanged(db_path):
+    title_id = make_v1_db(db_path, '{"tense": true}')
+    with pytest.raises(db.SchemaVersionError, match="не е променена"):
+        db.init_db(db_path)
+    with db.get_conn(db_path) as conn:
+        assert db.schema_version(conn) == 1
+        assert db.get_labels(conn, title_id)["moods"] == {"tense": True}
