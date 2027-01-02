@@ -12,6 +12,7 @@ import time
 import httpx
 
 from app import config
+from app.console import use_utf8_output
 from app.tmdb import TMDBError, age_rating
 
 SAMPLE_SIZE = 20  # за колко заглавия от всеки вид да вземем детайли
@@ -160,7 +161,7 @@ def explore_kind(client, kind, out_dir):
 
 def main():
     """Вход на скрипта."""
-    sys.stdout.reconfigure(encoding="utf-8")
+    use_utf8_output()
     try:
         token = config.get_tmdb_token()
     except config.MissingTokenError as error:
