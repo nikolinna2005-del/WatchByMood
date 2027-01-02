@@ -39,6 +39,14 @@ def _check_kind(kind: str) -> None:
         raise ValueError(f"Непознат вид: {kind!r}")
 
 
+def _is_tmdb_id(value: object) -> bool:
+    """Дали стойността е валидно ID от TMDB.
+
+    bool е подтип на int в Python (True == 1), затова се изключва изрично.
+    """
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _parse_retry_after(value: str | None) -> float | None:
     """Чете Retry-After в секунди ('2', '1.5'). Невалидно -> None."""
     if value is None:
@@ -165,7 +173,7 @@ class TMDBClient:
         for genre in genres:
             if (
                 isinstance(genre, dict)
-                and isinstance(genre.get("id"), int)
+                and _is_tmdb_id(genre.get("id"))
                 and isinstance(genre.get("name"), str)
             ):
                 result[genre["id"]] = genre["name"]
@@ -193,20 +201,25 @@ class TMDBClient:
         ids = [
             item["id"]
             for item in results
-            if isinstance(item, dict)
-            and isinstance(item.get("id"), int)
-            and not isinstance(item.get("id"), bool)
+            if isinstance(item, dict) and _is_tmdb_id(item.get("id"))
         ]
         total_pages = data.get("total_pages")
-        if not isinstance(total_pages, int) or total_pages < 0:
+        # total_pages: true не бива да се чете като 1 страница.
+        if isinstance(total_pages, bool) or not isinstance(total_pages, int):
             total_pages = 0
+        total_pages = max(total_pages, 0)
         return ids, total_pages
 
     def details(self, kind: str, tmdb_id: int) -> dict:
-        """Детайли за едно заглавие с ЕДНА заявка (append_to_response)."""
+        """Детайли за едно заглавие с ЕДНА заявка (append_to_response).
+
+        Невалидно ID се отхвърля веднага, без да се праща заявка.
+        """
         _check_kind(kind)
+        if not _is_tmdb_id(tmdb_id):
+            raise ValueError(f"Невалиден tmdb_id: {tmdb_id!r}")
         return self._get(
-            f"/{kind}/{int(tmdb_id)}",
+            f"/{kind}/{tmdb_id}",
             {
                 "language": config.LANGUAGE,
                 "append_to_response": APPEND_TO_RESPONSE[kind],
@@ -355,7 +368,7 @@ def parse_details(kind: str, details: dict) -> dict:
     if not isinstance(details, dict):
         raise TMDBError("Детайлите не са JSON обект")
     tmdb_id = details.get("id")
-    if isinstance(tmdb_id, bool) or not isinstance(tmdb_id, int) or tmdb_id <= 0:
+    if not _is_tmdb_id(tmdb_id) or tmdb_id <= 0:
         raise TMDBError("Липсва валиден id в детайлите")
 
     genre_names = [_dict(genre).get("name") for genre in _list(details.get("genres"))]
