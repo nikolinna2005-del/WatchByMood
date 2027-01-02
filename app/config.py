@@ -48,6 +48,11 @@ AGE_RATING_COUNTRY = "US"
 MIN_OVERVIEW_LENGTH = 40  # знака
 MAX_RUNTIME = 400  # минути
 MIN_VOTE_COUNT = 50
+
+# Най-голямото число, което приемаме от TMDB. 2**53 е най-голямото цяло
+# число, което float пази точно, и е далеч под границата на SQLite (2**63).
+# По-големи стойности са повредени данни и се третират като липсващи.
+MAX_EXTERNAL_INT = 2**53
 REJECT_REASONS = (
     "adult",
     "no_title",

@@ -438,3 +438,37 @@ def test_boundaries_are_accepted():
 )
 def test_runtime_rounding_never_gives_zero(value, expected):
     assert tmdb.runtime_minutes("movie", movie_details(runtime=value)) == expected
+
+
+# --- Поправка 1: огромни числа от TMDB не бива да сриват обработката ------
+@pytest.mark.parametrize(
+    "field", ["runtime", "vote_count", "vote_average", "popularity"]
+)
+def test_huge_integers_do_not_crash(field):
+    parsed = tmdb.parse_details("movie", movie_details(**{field: 10**1000}))
+    assert parsed["runtime"] in (None, 148)
+    assert 0 <= parsed["vote_count"] <= config.MAX_EXTERNAL_INT
+    assert 0.0 <= parsed["rating"] <= 10.0
+    assert 0.0 <= parsed["popularity"] <= config.MAX_EXTERNAL_INT
+
+
+def test_huge_runtime_is_treated_as_missing():
+    parsed = tmdb.parse_details("movie", movie_details(runtime=10**1000))
+    assert parsed["runtime"] is None
+    assert tmdb.reject_reason(parsed) == "no_runtime"
+
+
+def test_values_above_limit_are_rejected_but_limit_is_ok():
+    limit = config.MAX_EXTERNAL_INT
+    assert (
+        tmdb.parse_details("movie", movie_details(vote_count=limit))["vote_count"]
+        == limit
+    )
+    assert (
+        tmdb.parse_details("movie", movie_details(vote_count=limit + 1))["vote_count"]
+        == 0
+    )
+    assert (
+        tmdb.parse_details("movie", movie_details(popularity=1e300))["popularity"]
+        == 0.0
+    )

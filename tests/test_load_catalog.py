@@ -314,3 +314,54 @@ def test_main_import_missing_file_gives_clear_error(monkeypatch, tmp_path, caplo
     )
     assert load_catalog.main(["--import-json"]) == 2
     assert "невъзможен" in caplog.text
+
+
+# --- Поправка 1: огромно число в едно заглавие не спира зареждането -------
+def test_overflow_in_one_title_does_not_stop_others(paths, monkeypatch):
+    client = FakeClient()
+    original = client.details
+
+    def details(kind, tmdb_id):
+        data = original(kind, tmdb_id)
+        if tmdb_id == 2:
+            data["vote_count"] = 10**1000
+        return data
+
+    client.details = details
+    # Симулираме и препълване при запис, за да проверим защитата в load_kind.
+    real_upsert = load_catalog.db.upsert_title
+
+    def upsert(conn, title):
+        if title["tmdb_id"] == 3:
+            raise OverflowError("Python int too large to convert to SQLite INTEGER")
+        return real_upsert(conn, title)
+
+    monkeypatch.setattr(load_catalog.db, "upsert_title", upsert)
+    report = run(client, paths, movies=3, tv=1)
+    movie = report["kinds"]["movie"]
+    # 4 кандидата: 1 записан, 2 с огромен vote_count -> 0 гласа -> few_votes,
+    # 3 с препълване при запис -> грешка, 4 записан. Зареждането продължава.
+    assert movie["rejected"]["few_votes"] == 1
+    assert movie["errors"] == 1
+    assert counts(paths)[0] == 2
+
+
+def test_import_skips_record_with_huge_number(tmp_path):
+    item = {
+        "tmdb_id": 1,
+        "kind": "movie",
+        "title": "Huge",
+        "overview": OVERVIEW,
+        "genres": ["drama"],
+        "keywords": [],
+        "rating": 7.0,
+        "vote_count": 10**30,
+        "popularity": 1.0,
+        "runtime": 90,
+    }
+    src = tmp_path / "catalog.json"
+    src.write_text(json.dumps({"titles": [item]}), encoding="utf-8")
+    assert load_catalog.import_catalog(tmp_path / "x.db", src) == {
+        "added_or_updated": 0,
+        "skipped": 1,
+    }
