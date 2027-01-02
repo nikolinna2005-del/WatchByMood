@@ -186,17 +186,32 @@ ON CONFLICT (title_id) DO NOTHING
 """
 
 
+def _json_text_list(name: str, value: object) -> str:
+    """Проверява, че value е списък от текстове, и го връща като JSON.
+
+    Без проверката list("drama") би станало ["d", "r", "a", "m", "a"].
+    """
+    if not isinstance(value, list | tuple):
+        raise TypeError(f"{name} трябва да е списък, а е {type(value).__name__}")
+    if not all(isinstance(item, str) for item in value):
+        raise TypeError(f"{name} трябва да съдържа само текстове")
+    return json.dumps(value, ensure_ascii=False)
+
+
 def upsert_title(conn: sqlite3.Connection, title: dict) -> int:
     """Записва или обновява заглавие и му осигурява ред в title_labels.
 
     Двата записа са в една транзакция: ако вторият се провали, първият
     се отменя (SAVEPOINT). Повторен запис не пипа попълнените етикети.
     Не прави commit – това е работа на извикващия (get_conn или commit()).
+    genres и keywords трябва да са списъци от текстове, иначе TypeError.
     Връща id на реда в titles.
     """
     params = {column: title.get(column) for column in TITLE_COLUMNS}
-    params["genres"] = json.dumps(list(params["genres"] or []), ensure_ascii=False)
-    params["keywords"] = json.dumps(list(params["keywords"] or []), ensure_ascii=False)
+    for column in ("genres", "keywords"):
+        # Липсващ списък (None) значи празен списък.
+        value = [] if params[column] is None else params[column]
+        params[column] = _json_text_list(column, value)
 
     if not conn.in_transaction:
         conn.execute("BEGIN")
@@ -261,13 +276,21 @@ def set_labels(
     description_bg: str | None,
     status: str,
 ) -> None:
-    """Записва етикетите на заглавие (за Никол и за тестовете)."""
+    """Записва етикетите на заглавие (за Никол и за тестовете).
+
+    Грешен тип -> TypeError, непознат status -> ValueError, преди да се
+    стигне до базата. Така съобщението казва точно какво не е наред.
+    """
+    if status not in config.LABEL_STATUSES:
+        raise ValueError(f"Непознат status: {status!r}")
+    if description_bg is not None and not isinstance(description_bg, str):
+        raise TypeError("description_bg трябва да е текст или None")
     conn.execute(
         _SET_LABELS,
         {
             "title_id": title_id,
-            "moods": json.dumps(moods, ensure_ascii=False),
-            "suitable_for": json.dumps(suitable_for, ensure_ascii=False),
+            "moods": _json_text_list("moods", moods),
+            "suitable_for": _json_text_list("suitable_for", suitable_for),
             "description_bg": description_bg,
             "status": status,
         },

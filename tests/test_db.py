@@ -9,7 +9,7 @@ import sqlite3
 
 import pytest
 
-from app import db
+from app import config, db
 
 VALID_ROW = {
     "tmdb_id": 1,
@@ -390,3 +390,62 @@ def test_failed_migration_leaves_db_unchanged(db_path):
     with db.get_conn(db_path) as conn:
         assert db.schema_version(conn) == 1
         assert db.get_labels(conn, title_id)["moods"] == {"tense": True}
+
+
+# --- Поправка 12: проверка на входа преди запис ---------------------------
+@pytest.mark.parametrize("column", ["genres", "keywords"])
+@pytest.mark.parametrize("bad", ["drama", {"drama": 1}, 5, ["drama", 5], [None]])
+def test_upsert_rejects_non_text_lists(db_path, column, bad):
+    with db.get_conn(db_path) as conn:
+        with pytest.raises(TypeError, match=column):
+            db.upsert_title(conn, make_title(**{column: bad}))
+        assert db.count_titles(conn) == 0
+
+
+def test_upsert_treats_missing_lists_as_empty(db_path):
+    with db.get_conn(db_path) as conn:
+        db.upsert_title(conn, make_title(genres=None, keywords=None))
+        saved = db.get_title(conn, 100, "movie")
+        assert (saved["genres"], saved["keywords"]) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        ({"moods": "tense"}, TypeError),
+        ({"moods": {"tense": True}}, TypeError),
+        ({"suitable_for": [1]}, TypeError),
+        ({"description_bg": 5}, TypeError),
+        ({"status": "done"}, ValueError),
+        ({"status": None}, ValueError),
+    ],
+)
+def test_set_labels_rejects_bad_input_and_keeps_old(db_path, changes, error):
+    good = {
+        "moods": ["calm"],
+        "suitable_for": [],
+        "description_bg": "Т",
+        "status": "ok",
+    }
+    with db.get_conn(db_path) as conn:
+        title_id = db.upsert_title(conn, make_title())
+        db.set_labels(conn, title_id, **good)
+        with pytest.raises(error):
+            db.set_labels(conn, title_id, **{**good, **changes})
+        assert db.get_labels(conn, title_id) == {"title_id": title_id, **good}
+
+
+def test_all_config_statuses_are_allowed_by_schema(db_path):
+    # Пази config.LABEL_STATUSES и CHECK в базата да не се разминат.
+    with db.get_conn(db_path) as conn:
+        title_id = db.upsert_title(conn, make_title())
+        for status in config.LABEL_STATUSES:
+            db.set_labels(
+                conn,
+                title_id,
+                moods=[],
+                suitable_for=[],
+                description_bg=None,
+                status=status,
+            )
+            assert db.get_labels(conn, title_id)["status"] == status

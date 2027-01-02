@@ -272,10 +272,11 @@ def import_catalog(db_path: Path | str, json_path: Path) -> dict:
             if not isinstance(item, dict) or item.get("kind") not in config.KINDS:
                 stats["skipped"] += 1
                 continue
-            if reject_reason(item) is not None:
-                stats["skipped"] += 1
-                continue
             try:
+                # Вътре в try: грешен тип (напр. overview: 5) хвърля TypeError.
+                if reject_reason(item) is not None:
+                    stats["skipped"] += 1
+                    continue
                 db.upsert_title(conn, item)
             except (sqlite3.Error, TypeError, ValueError, OverflowError) as error:
                 stats["skipped"] += 1
