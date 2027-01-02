@@ -522,3 +522,15 @@ def test_details_rejects_out_of_range_id_without_request(bad_id):
     with rec.client() as client, pytest.raises(ValueError):
         client.details("movie", bad_id)
     assert rec.requests == []
+
+
+# --- Поправка 5: redirect не е успех --------------------------------------
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308, 304])
+def test_redirect_is_error_and_is_not_followed(status):
+    response = httpx.Response(
+        status, json={"id": 1}, headers={"Location": "https://other.example/"}
+    )
+    rec = Recorder([response])
+    with rec.client() as client, pytest.raises(tmdb.TMDBError, match=str(status)):
+        client._get("/movie/1")
+    assert len(rec.requests) == 1  # нито повторен опит, нито заявка към другия адрес
