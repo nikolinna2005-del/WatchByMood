@@ -495,3 +495,30 @@ def test_details_rejects_non_integer_id_without_request(bad_id):
     with rec.client() as client, pytest.raises(ValueError):
         client.details("movie", bad_id)
     assert rec.requests == []  # не е пратена нито една заявка
+
+
+# --- Поправка 3: ID-тата трябва да са положителни -------------------------
+def test_genre_list_ignores_non_positive_ids():
+    genres = [
+        {"id": 0, "name": "Action"},
+        {"id": -5, "name": "Crime"},
+        {"id": 18, "name": "Drama"},
+    ]
+    rec = Recorder([ok({"genres": genres})])
+    with rec.client() as client:
+        assert client.genre_list("movie") == {18: "Drama"}
+
+
+def test_discover_ignores_non_positive_and_huge_ids():
+    results = [{"id": 0}, {"id": -1}, {"id": 10**30}, {"id": 7}]
+    rec = Recorder([ok({"results": results, "total_pages": 1})])
+    with rec.client() as client:
+        assert client.discover("movie", page=1) == ([7], 1)
+
+
+@pytest.mark.parametrize("bad_id", [0, -1, 10**30])
+def test_details_rejects_out_of_range_id_without_request(bad_id):
+    rec = Recorder([])
+    with rec.client() as client, pytest.raises(ValueError):
+        client.details("movie", bad_id)
+    assert rec.requests == []

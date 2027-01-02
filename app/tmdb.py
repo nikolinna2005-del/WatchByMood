@@ -40,11 +40,14 @@ def _check_kind(kind: str) -> None:
 
 
 def _is_tmdb_id(value: object) -> bool:
-    """Дали стойността е валидно ID от TMDB.
+    """Дали стойността е валидно ID от TMDB: цяло положително число.
 
     bool е подтип на int в Python (True == 1), затова се изключва изрично.
+    Горната граница пази от числа, които не се побират в SQLite.
     """
-    return isinstance(value, int) and not isinstance(value, bool)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return False
+    return 0 < value <= config.MAX_EXTERNAL_INT
 
 
 def _parse_retry_after(value: str | None) -> float | None:
@@ -368,7 +371,7 @@ def parse_details(kind: str, details: dict) -> dict:
     if not isinstance(details, dict):
         raise TMDBError("Детайлите не са JSON обект")
     tmdb_id = details.get("id")
-    if not _is_tmdb_id(tmdb_id) or tmdb_id <= 0:
+    if not _is_tmdb_id(tmdb_id):
         raise TMDBError("Липсва валиден id в детайлите")
 
     genre_names = [_dict(genre).get("name") for genre in _list(details.get("genres"))]
