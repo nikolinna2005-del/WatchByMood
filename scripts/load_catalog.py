@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app import config, db
+from app.console import use_utf8_output
 from app.tmdb import TMDBAuthError, TMDBClient, TMDBError, parse_details, reject_reason
 
 log = logging.getLogger("load_catalog")
@@ -295,9 +296,7 @@ def check_catalog(db_path: Path | str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """Вход на скрипта. Връща код за изход."""
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+    use_utf8_output()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # без ред за всяка заявка
 
