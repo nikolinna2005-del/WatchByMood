@@ -365,3 +365,48 @@ def test_import_skips_record_with_huge_number(tmp_path):
         "added_or_updated": 0,
         "skipped": 1,
     }
+
+
+# --- Поправка 8: отчет има и при грешка в самото начало -------------------
+def test_report_is_written_when_init_db_fails(paths):
+    with db.get_conn(paths[0]) as conn:
+        conn.execute("PRAGMA user_version = 99")  # база от бъдеща версия
+    with pytest.raises(db.SchemaVersionError):
+        run(FakeClient(), paths)
+    saved = json.loads(paths[1].read_text(encoding="utf-8"))
+    assert saved["error"].startswith("SchemaVersionError")
+    assert saved["finished_at"] is not None
+    assert saved["kinds"] == {}
+
+
+def test_report_is_written_on_ctrl_c_during_init_db(paths, monkeypatch):
+    def interrupted(db_path):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(load_catalog.db, "init_db", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        run(FakeClient(), paths)
+    saved = json.loads(paths[1].read_text(encoding="utf-8"))
+    assert saved["interrupted"] is True
+    assert saved["error"] is None
+
+
+def test_report_failure_does_not_hide_real_error(paths, monkeypatch, caplog):
+    def no_space(report, report_path):
+        raise OSError("няма място на диска")
+
+    monkeypatch.setattr(load_catalog, "write_report", no_space)
+    with pytest.raises(TMDBAuthError):  # истинската причина, а не OSError
+        run(FakeClient(auth_fail={1}), paths)
+    assert "няма място" in caplog.text
+
+
+def test_main_reports_database_problem_clearly(paths, monkeypatch, caplog):
+    with db.get_conn(paths[0]) as conn:
+        conn.execute("PRAGMA user_version = 99")
+    monkeypatch.setenv("TMDB_TOKEN", "fake-token")
+    monkeypatch.setattr(load_catalog.config, "DB_PATH", paths[0])
+    monkeypatch.setattr(load_catalog.config, "REPORT_PATH", paths[1])
+    assert load_catalog.main([]) == 3
+    assert "Проблем с базата" in caplog.text
+    assert "fake-token" not in caplog.text + paths[1].read_text(encoding="utf-8")

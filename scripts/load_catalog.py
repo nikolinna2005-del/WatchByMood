@@ -165,26 +165,35 @@ def run(
 ) -> dict:
     """Цялото зареждане: база, двата вида, отчет.
 
-    При Ctrl+C записва отчет с interrupted = true и пуска прекъсването нагоре.
+    Отчет се записва винаги. При Ctrl+C той има interrupted = true, а при
+    грешка (и при отварянето на базата) причината е в полето error.
     """
-    db.init_db(db_path)
     report = {
         "started_at": datetime.now().isoformat(timespec="seconds"),
         "finished_at": None,
         "interrupted": False,
+        "error": None,
         "pages": pages,
         "kinds": {},
     }
     try:
+        db.init_db(db_path)  # вътре в try, за да има отчет и при проблем тук
         with db.get_conn(db_path) as conn:
             for kind, target in targets.items():
                 report["kinds"][kind] = load_kind(client, conn, kind, target, pages)
     except KeyboardInterrupt:
         report["interrupted"] = True
         raise
+    except Exception as error:
+        report["error"] = f"{type(error).__name__}: {error}"
+        raise
     finally:
         report["finished_at"] = datetime.now().isoformat(timespec="seconds")
-        write_report(report, report_path)
+        try:
+            write_report(report, report_path)
+        except OSError as error:
+            # Само съобщение: нова грешка тук би скрила истинската причина.
+            log.error("Отчетът не може да се запише: %s", error)
     return report
 
 
@@ -328,6 +337,9 @@ def main(argv: list[str] | None = None) -> int:
     except TMDBAuthError as error:
         log.error("%s Зареждането е спряно.", error)
         return 1
+    except (db.SchemaVersionError, sqlite3.Error, OSError) as error:
+        log.error("Проблем с базата или диска: %s", error)
+        return 3
     except KeyboardInterrupt:
         log.warning(
             "Прекъснато. Добавеното е запазено – пуснете пак, за да продължите."
