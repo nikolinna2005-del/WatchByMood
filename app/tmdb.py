@@ -107,7 +107,7 @@ class TMDBClient:
     def _get(self, path: str, params: dict | None = None) -> dict:
         """GET заявка с до MAX_ATTEMPTS опита при 429, 5xx и мрежова грешка.
 
-        401 -> TMDBAuthError веднага. Друг 4xx -> TMDBError веднага.
+        401 -> TMDBAuthError веднага. Друг 4xx или 3xx -> TMDBError веднага.
         Съобщенията съдържат само пътя (без параметри и без токен).
         """
         last_problem = ""
@@ -134,7 +134,9 @@ class TMDBClient:
                         )
                         if retry_after is not None:
                             wait = min(retry_after, config.MAX_RETRY_AFTER)
-                elif status >= 400:
+                # Успех е само 2xx. Redirect (3xx) не се следва и тялото му
+                # не се чете, за да не приемем чужд JSON за данни от TMDB.
+                elif not 200 <= status < 300:
                     raise TMDBError(f"TMDB върна HTTP {status} за {path}")
                 else:
                     return self._json_object(response, path)
