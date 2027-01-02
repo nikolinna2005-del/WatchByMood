@@ -146,9 +146,9 @@ q = 0,5·q_настроение + 0,5·q_профил, нормализиран.
 - `ANTHROPIC_API_KEY`
 - `OPENAI_API_KEY`
 - `GEMINI_API_KEY`
-- `TMDB_API_KEY`
+- `TMDB_TOKEN` – TMDB **Read Access Token** (дългият), а не краткият „API Key“
 
-Нужен е ключ само за модела, който реално ползваме, плюс `TMDB_API_KEY`.
+Нужен е ключ само за модела, който реално ползваме, плюс `TMDB_TOKEN`.
 
 ### Без Docker (по избор)
 
